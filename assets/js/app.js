@@ -3716,48 +3716,52 @@
         <form class="form-stack" id="auth-login-form" novalidate>
           <div class="field">
             <label for="auth-email">E-mail</label>
-            <input class="input" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
+            <input class="input input-lg" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
           </div>
           <div class="field">
             <label for="auth-password">Senha</label>
-            <input class="input" id="auth-password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+            <input class="input input-lg" id="auth-password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
           </div>
-          <label class="auth-check"><input type="checkbox" id="auth-show-pass"><span>Mostrar senha</span></label>
+          <div class="auth-row">
+            <label class="auth-check"><input type="checkbox" id="auth-show-pass"><span>Mostrar senha</span></label>
+            <button class="auth-link" type="button" data-auth-switch="forgot">Esqueci minha senha</button>
+          </div>
           <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">Entrar</button>
-          <button class="btn btn-ghost btn-block" type="button" data-auth-switch="forgot">Esqueci minha senha</button>
-        </form>`;
+        </form>
+        <p class="auth-switch-hint">Novo por aqui? <button class="auth-link" type="button" data-auth-switch="signup">Criar conta grátis</button></p>`;
     } else if (authMode === "signup") {
       formHtml = `
         <form class="form-stack" id="auth-signup-form" novalidate>
           <div class="field">
             <label for="auth-name">Seu nome</label>
-            <input class="input" id="auth-name" type="text" autocomplete="name" maxlength="40" placeholder="Como aparece no perfil e no ranking" required>
+            <input class="input input-lg" id="auth-name" type="text" autocomplete="name" maxlength="40" placeholder="Como aparece no perfil e no ranking" required>
           </div>
           <div class="field">
             <label for="auth-email">E-mail</label>
-            <input class="input" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
+            <input class="input input-lg" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
           </div>
           <div class="field">
             <label for="auth-password">Senha</label>
-            <input class="input" id="auth-password" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required>
+            <input class="input input-lg" id="auth-password" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required>
           </div>
           <div class="field">
             <label for="auth-password2">Confirmar senha</label>
-            <input class="input" id="auth-password2" type="password" autocomplete="new-password" minlength="8" placeholder="Repita a senha" required>
+            <input class="input input-lg" id="auth-password2" type="password" autocomplete="new-password" minlength="8" placeholder="Repita a senha" required>
           </div>
           <label class="auth-check"><input type="checkbox" id="auth-show-pass"><span>Mostrar senha</span></label>
           <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">Criar conta</button>
-        </form>`;
+        </form>
+        <p class="auth-switch-hint">Já tem conta? <button class="auth-link" type="button" data-auth-switch="login">Entrar</button></p>`;
     } else if (authMode === "forgot") {
       formHtml = `
         <form class="form-stack" id="auth-forgot-form" novalidate>
-          <div>
+          <div class="auth-heading">
             <h2>Recuperar senha</h2>
             <p class="page-subtitle">Enviaremos um link para o seu e-mail criar uma nova senha.</p>
           </div>
           <div class="field">
             <label for="auth-email">E-mail</label>
-            <input class="input" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
+            <input class="input input-lg" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
           </div>
           <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">Enviar link</button>
           <button class="btn btn-ghost btn-block" type="button" data-auth-switch="login">Voltar para entrar</button>
@@ -3765,17 +3769,17 @@
     } else {
       formHtml = `
         <form class="form-stack" id="auth-newpass-form" novalidate>
-          <div>
+          <div class="auth-heading">
             <h2>Criar nova senha</h2>
             <p class="page-subtitle">Defina uma nova senha para voltar à sua conta.</p>
           </div>
           <div class="field">
             <label for="auth-password">Nova senha</label>
-            <input class="input" id="auth-password" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required>
+            <input class="input input-lg" id="auth-password" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required>
           </div>
           <div class="field">
             <label for="auth-password2">Confirmar nova senha</label>
-            <input class="input" id="auth-password2" type="password" autocomplete="new-password" minlength="8" placeholder="Repita a nova senha" required>
+            <input class="input input-lg" id="auth-password2" type="password" autocomplete="new-password" minlength="8" placeholder="Repita a nova senha" required>
           </div>
           <label class="auth-check"><input type="checkbox" id="auth-show-pass"><span>Mostrar senha</span></label>
           <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">Salvar nova senha</button>
@@ -3785,25 +3789,27 @@
     box.innerHTML = `
       <div class="onboarding-step auth-step">
         <div class="auth-brand">
-          <img class="brand-logo" src="assets/icons/icon-192.png" alt="" width="72" height="72">
+          <img class="brand-logo" src="assets/icons/icon-192.png" alt="" width="64" height="64">
           <h1>Meg<span class="accent">Gym</span></h1>
-          <p class="page-subtitle">Seus treinos em casa sincronizados na nuvem, com evolução e ranking.</p>
+          <p class="page-subtitle">Treinos em casa na nuvem, com evolução e ranking.</p>
         </div>
         ${
           localCount
             ? `<div class="notice">${icon("restore", "mi-inline")} Encontramos dados salvos neste aparelho. Entre ou crie sua conta para trazê-los para a nuvem.</div>`
             : ""
         }
-        ${
-          isTabMode
-            ? `<div class="segmented" role="tablist" aria-label="Acesso à conta">
-                <button type="button" role="tab" data-auth-switch="login" aria-selected="${authMode === "login"}">Entrar</button>
-                <button type="button" role="tab" data-auth-switch="signup" aria-selected="${authMode === "signup"}">Criar conta</button>
-              </div>`
-            : ""
-        }
-        ${bannerHtml}
-        ${formHtml}
+        <section class="auth-card">
+          ${
+            isTabMode
+              ? `<div class="auth-tabs" role="tablist" aria-label="Acesso à conta">
+                  <button type="button" role="tab" data-auth-switch="login" aria-selected="${authMode === "login"}">Entrar</button>
+                  <button type="button" role="tab" data-auth-switch="signup" aria-selected="${authMode === "signup"}">Criar conta</button>
+                </div>`
+              : ""
+          }
+          ${bannerHtml}
+          ${formHtml}
+        </section>
       </div>`;
 
     box.querySelectorAll("[data-auth-switch]").forEach((btn) =>

@@ -12,7 +12,7 @@ Este é o documento único de contexto técnico e funcional do repositório **Me
 
 - **O que é:** PWA (*Progressive Web App*) mobile-first, offline-first e 100% em português do Brasil para planejamento, execução e acompanhamento de treinos em casa (sem máquinas de academia), com sincronização em nuvem no **Supabase (Free Tier)**, login/senha por usuário e ranking de consistência.
 - **Hospedagem:** Estática no GitHub Pages (`https://marcodsvinicius.github.io/MegGym/`), com backend **Supabase** (`BACKEND: "supabase"`) e zero dependências `npm` em produção.
-- **Versão atual:** Cache/assets `v69` · Seed de fichas `version: 6` · Catálogo com **12 grupos musculares** (inclui Cardio) e **172 exercícios**.
+- **Versão atual:** Cache/assets `v70` · Seed de fichas `version: 6` · Catálogo com **12 grupos musculares** (inclui Cardio) e **172 exercícios**.
 - **Entrypoints HTML independentes:**
   - `index.html`: Aplicativo principal do praticante (SPA com rotas por hash `#/...`).
   - `admin.html`: Painel administrativo de exercícios/grupos (carrega `admin.js` no modo `"supabase"` ou `admin-github.js` no modo `"github"`).
