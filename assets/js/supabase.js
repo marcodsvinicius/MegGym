@@ -15,9 +15,21 @@
 
   /* ---------------- Sessão (login) ---------------- */
 
+  function jwtSub(token) {
+    try {
+      const part = String(token || "").split(".")[1];
+      if (!part) return "";
+      const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+      return JSON.parse(json).sub || "";
+    } catch {
+      return "";
+    }
+  }
+
   let session = null;
   try {
     session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    if (session && !session.user_id && session.access_token) session.user_id = jwtSub(session.access_token);
   } catch {
     session = null;
   }
@@ -38,6 +50,7 @@
       refresh_token: data.refresh_token,
       expires_at: data.expires_at || Math.floor(Date.now() / 1000) + (data.expires_in || 3600),
       email: data.user?.email || session?.email || "",
+      user_id: data.user?.id || session?.user_id || jwtSub(data.access_token),
     };
   }
 
@@ -82,7 +95,7 @@
     const data = await authRequest(`signup${query}`, { email, password, data: metadata });
     if (data.access_token) {
       saveSession(toSession(data));
-      return { confirmed: true };
+      return { confirmed: true, session };
     }
     return { confirmed: false };
   }
@@ -100,7 +113,9 @@
   // Links de e-mail (confirmação de conta / recuperação de senha) voltam com a sessão
   // no endereço: #access_token=...&type=recovery. Lê, salva e limpa o endereço.
   async function consumeUrlSession() {
-    const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const rawHash = location.hash.replace(/^#/, "");
+    if (!rawHash || rawHash.startsWith("/")) return null;
+    const hash = new URLSearchParams(rawHash);
     const clean = () => history.replaceState(null, "", location.pathname + location.search);
     if (hash.get("error") || hash.get("error_code")) {
       clean();
@@ -190,6 +205,16 @@
     });
   }
 
+  // Funções RPC do PostgreSQL (ex.: ranking seguro sem expor dados privados).
+  function rpc(fn, params = {}, { auth = true } = {}) {
+    return request(`${SUPABASE_URL}/rest/v1/rpc/${encodeURIComponent(fn)}`, {
+      method: "POST",
+      auth,
+      body: JSON.stringify(params),
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
   /* ---------------- Imagens (Storage) ---------------- */
 
   function publicImageUrl(path) {
@@ -219,6 +244,7 @@
       return session;
     },
     db,
+    rpc,
     uploadImage,
     publicImageUrl,
   };

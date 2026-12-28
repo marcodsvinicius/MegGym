@@ -71,6 +71,14 @@
     }
   }
 
+  let suppressChange = false;
+  function emitChange(kind, id = null, userId = null) {
+    if (suppressChange) return;
+    try {
+      window.dispatchEvent(new CustomEvent("meggym:store-change", { detail: { kind, id, userId: userId || read(KEY.currentUser, null) } }));
+    } catch {}
+  }
+
   /* ---------- Usuários ---------- */
 
   function users() {
@@ -91,19 +99,63 @@
   function createUser(profile) {
     const list = users();
     const user = {
-      id: newId("u"),
+      id: profile.id || newId("u"),
       name: String(profile.name).trim().replace(/\s+/g, " "),
       age: profile.age ?? null,
       sex: profile.sex || "",
       equipment: profile.equipment || [],
       style: ["energia", "esportivo", "pink-money", "arcade"].includes(profile.style) ? profile.style : "energia",
-      onboarded: true,
-      createdAt: new Date().toISOString(),
+      rankingOptIn: profile.rankingOptIn !== false,
+      email: profile.email || "",
+      remote: Boolean(profile.remote),
+      onboarded: profile.onboarded !== false,
+      tourDone: Boolean(profile.tourDone),
+      createdAt: profile.createdAt || new Date().toISOString(),
     };
     list.push(user);
     write(KEY.users, list);
     write(KEY.currentUser, user.id);
+    emitChange("profile", user.id, user.id);
     return user;
+  }
+
+  // Cria ou atualiza um perfil autenticado (UUID do Supabase) e define como ativo.
+  function upsertUser(profile) {
+    if (!profile?.id) return null;
+    const list = users();
+    const index = list.findIndex((u) => u.id === profile.id);
+    const cleanName = String(profile.name || "").trim().replace(/\s+/g, " ");
+    const normalizedStyle = ["energia", "esportivo", "pink-money", "arcade"].includes(profile.style) ? profile.style : "energia";
+    let saved;
+    if (index >= 0) {
+      saved = list[index] = {
+        ...list[index],
+        ...profile,
+        name: cleanName || list[index].name || "",
+        style: profile.style ? normalizedStyle : list[index].style || "energia",
+        rankingOptIn: profile.rankingOptIn !== undefined ? Boolean(profile.rankingOptIn) : list[index].rankingOptIn !== false,
+        remote: true,
+      };
+    } else {
+      saved = {
+        id: profile.id,
+        name: cleanName,
+        age: profile.age ?? null,
+        sex: profile.sex || "",
+        equipment: Array.isArray(profile.equipment) ? profile.equipment : [],
+        style: normalizedStyle,
+        rankingOptIn: profile.rankingOptIn !== false,
+        email: profile.email || "",
+        remote: true,
+        onboarded: Boolean(profile.onboarded),
+        tourDone: Boolean(profile.tourDone),
+        createdAt: profile.createdAt || new Date().toISOString(),
+      };
+      list.push(saved);
+    }
+    write(KEY.users, list);
+    write(KEY.currentUser, saved.id);
+    return saved;
   }
 
   function updateUser(id, changes) {
@@ -112,7 +164,9 @@
     if (!user) return null;
     Object.assign(user, changes);
     if (changes.name) user.name = String(changes.name).trim().replace(/\s+/g, " ");
+    user.updatedAt = new Date().toISOString();
     write(KEY.users, list);
+    emitChange("profile", id, id);
     return user;
   }
 
@@ -139,22 +193,25 @@
   function saveExercise(exercise, user) {
     const list = customExercises();
     const index = list.findIndex((e) => e.id === exercise.id);
+    let saved;
     if (index >= 0) {
-      list[index] = { ...list[index], ...exercise, updatedAt: new Date().toISOString() };
+      saved = list[index] = { ...list[index], ...exercise, updatedAt: new Date().toISOString() };
     } else {
-      list.push({
+      saved = {
         ...exercise,
-        id: newId("ex"),
+        id: exercise.id || newId("ex"),
         custom: true,
+        ownerId: user?.id || "",
         createdBy: user?.name || "",
         createdAt: new Date().toISOString(),
-      });
+      };
+      list.push(saved);
     }
-    write(KEY.customExercises, list);
+    if (write(KEY.customExercises, list)) emitChange("customExercise", saved.id, user?.id);
   }
 
   function deleteExercise(id) {
-    write(KEY.customExercises, customExercises().filter((e) => e.id !== id));
+    if (write(KEY.customExercises, customExercises().filter((e) => e.id !== id))) emitChange("customExercise:delete", id);
   }
 
   /* ---------- Treinos (compartilhados entre os perfis do aparelho) ---------- */
@@ -215,7 +272,9 @@
       saved = { visibility: "private", ...workout, id: newId("w"), ownerId: user?.id || MEGGYM, createdBy: user?.name || "", createdAt: new Date().toISOString() };
       list.push(saved);
     }
-    return write(KEY.workouts, list) ? saved : null;
+    if (!write(KEY.workouts, list)) return null;
+    emitChange("workout", saved.id, user?.id || saved.ownerId);
+    return saved;
   }
 
   // Treinos que vêm com o app (data/workouts.json). Aplicado uma vez por versão.
@@ -262,7 +321,7 @@
   }
 
   function deleteWorkout(id) {
-    write(KEY.workouts, workouts().filter((w) => w.id !== id));
+    if (write(KEY.workouts, workouts().filter((w) => w.id !== id))) emitChange("workout:delete", id);
   }
 
   /* ---------- Treino em andamento (um por usuário) ---------- */
@@ -290,7 +349,9 @@
     const workout = getWorkout(workoutId);
     if (!workout) return null;
     const value = { id: newId("session"), workoutId, workout, startedAt: new Date().toISOString(), done: {} };
-    return write(KEY.session + userId, value) ? value : null;
+    if (!write(KEY.session + userId, value)) return null;
+    emitChange("appState", null, userId);
+    return value;
   }
 
   function toggleDone(userId, index) {
@@ -299,6 +360,7 @@
     if (value.done[index]) delete value.done[index];
     else value.done[index] = true;
     write(KEY.session + userId, value);
+    emitChange("appState", null, userId);
     return value;
   }
 
@@ -308,6 +370,7 @@
     if (!value) return null;
     value.sets = { ...(value.sets || {}), [index]: sets };
     write(KEY.session + userId, value);
+    emitChange("appState", null, userId);
     return value;
   }
 
@@ -317,6 +380,7 @@
     if (done) value.done[index] = true;
     else delete value.done[index];
     write(KEY.session + userId, value);
+    emitChange("appState", null, userId);
     return value;
   }
 
@@ -326,6 +390,7 @@
     if (!value) return null;
     Object.assign(value, changes);
     write(KEY.session + userId, value);
+    emitChange("appState", null, userId);
     return value;
   }
 
@@ -335,10 +400,12 @@
 
   function saveRest(userId, value) {
     write(KEY.rest + userId, value);
+    emitChange("appState", null, userId);
   }
 
   function cancelSession(userId) {
     write(KEY.session + userId, null);
+    emitChange("appState", null, userId);
   }
 
   /* ---------- Estruturas de treino (compartilhadas) ---------- */
@@ -361,14 +428,17 @@
       saved = { visibility: "private", ...structure, id: newId("st"), ownerId: user?.id || MEGGYM, createdBy: user?.name || "", createdAt: new Date().toISOString() };
       list.push(saved);
     }
-    write(KEY.structures, list);
+    if (write(KEY.structures, list)) emitChange("structure", saved.id, user?.id || saved.ownerId);
     return saved;
   }
 
   function deleteStructure(id) {
-    write(KEY.structures, structures().filter((st) => st.id !== id));
+    if (write(KEY.structures, structures().filter((st) => st.id !== id))) emitChange("structure:delete", id);
     users().forEach((u) => {
-      if (plan(u.id)?.structureId === id) write(KEY.plan + u.id, null);
+      if (plan(u.id)?.structureId === id) {
+        write(KEY.plan + u.id, null);
+        emitChange("appState", null, u.id);
+      }
     });
   }
 
@@ -382,6 +452,7 @@
   function followWorkout(userId, workoutId) {
     const value = { workoutId, startedAt: new Date().toISOString() };
     write(KEY.plan + userId, value);
+    emitChange("appState", null, userId);
     return value;
   }
 
@@ -411,17 +482,20 @@
     const v = saved(userId);
     v[kind] = v[kind].includes(id) ? v[kind].filter((x) => x !== id) : [id, ...v[kind]];
     write(KEY.saved + userId, v);
+    emitChange("appState", null, userId);
     return v[kind].includes(id);
   }
 
   function followStructure(userId, structureId) {
     const value = { structureId, startedAt: new Date().toISOString() };
     write(KEY.plan + userId, value);
+    emitChange("appState", null, userId);
     return value;
   }
 
   function unfollowStructure(userId) {
     write(KEY.plan + userId, null);
+    emitChange("appState", null, userId);
   }
 
   /* ---------- Observações pessoais (só do usuário) ---------- */
@@ -436,6 +510,7 @@
     if (clean) all[workoutId] = clean;
     else delete all[workoutId];
     write(KEY.notes + userId, all);
+    emitChange("appState", null, userId);
   }
 
   function exerciseNote(userId, exerciseId) {
@@ -448,6 +523,7 @@
     if (clean) all[exerciseId] = clean;
     else delete all[exerciseId];
     write(KEY.exerciseNotes + userId, all);
+    emitChange("appState", null, userId);
   }
 
   // Histórico de pesos: um registro por dia (fica o maior peso do dia; replace troca o do dia).
@@ -496,6 +572,7 @@
     list.sort((a, b) => a.date.localeCompare(b.date));
     all[exerciseId] = list;
     write(KEY.weightLog + userId, all);
+    emitChange("appState", null, userId);
   }
 
   // Carga que o usuário usa em cada exercício: peso (kg) e/ou cor do elástico.
@@ -510,6 +587,7 @@
     if (!next.weight && !next.band) delete all[exerciseId];
     else all[exerciseId] = { ...next, updatedAt: new Date().toISOString() };
     write(KEY.exerciseLoads + userId, all);
+    emitChange("appState", null, userId);
   }
 
   /* ---------- Histórico ---------- */
@@ -530,14 +608,22 @@
     if (!record) return null;
     const manual = manualWeightLog(record.userId, list);
     Object.assign(record, changes, { updatedAt: new Date().toISOString() });
-    return writeBatch([[KEY.weightLog + record.userId, manual], [KEY.history, list]]) ? record : null;
+    if (!writeBatch([[KEY.weightLog + record.userId, manual], [KEY.history, list]])) return null;
+    emitChange("history", record.id, record.userId);
+    emitChange("appState", null, record.userId);
+    return record;
   }
 
   function deleteHistory(id) {
     const list = read(KEY.history, []);
     const record = list.find((h) => h.id === id);
     if (!record) return false;
-    return writeBatch([[KEY.weightLog + record.userId, manualWeightLog(record.userId, list)], [KEY.history, list.filter((h) => h.id !== id)]]);
+    const ok = writeBatch([[KEY.weightLog + record.userId, manualWeightLog(record.userId, list)], [KEY.history, list.filter((h) => h.id !== id)]]);
+    if (ok) {
+      emitChange("history:delete", id, record.userId);
+      emitChange("appState", null, record.userId);
+    }
+    return ok;
   }
 
   // snapshot: lista dos exercícios feitos (nome, grupo, séries, repetições) no momento do treino.
@@ -559,14 +645,22 @@
     };
     const list = read(KEY.history, []);
     const existing = list.find((h) => h.sessionId === record.sessionId);
-    if (existing) return write(KEY.session + user.id, null) ? existing : null;
+    if (existing) {
+      const cleared = write(KEY.session + user.id, null);
+      if (cleared) emitChange("appState", null, user.id);
+      return cleared ? existing : null;
+    }
     list.push(record);
     const loads = read(KEY.exerciseLoads + user.id, {});
     snapshot.forEach((e) => {
       const max = Number(String(e.setLog?.[0]?.weight || "").replace(",", ".")) || Math.max(0, ...(e.setLog || []).map((s) => Number(String(s.weight || "").replace(",", ".")) || 0));
       if (max) loads[e.exerciseId] = { ...(loads[e.exerciseId] || {}), weight: String(Math.round(max * 10) / 10).replace(".", ","), updatedAt: record.finishedAt };
     });
-    return writeBatch([[KEY.history, list], [KEY.exerciseLoads + user.id, loads], [KEY.session + user.id, null]]) ? record : null;
+    const ok = writeBatch([[KEY.history, list], [KEY.exerciseLoads + user.id, loads], [KEY.session + user.id, null]]);
+    if (!ok) return null;
+    emitChange("history", record.id, user.id);
+    emitChange("appState", null, user.id);
+    return record;
   }
 
   /* ---------- Backup (arquivo .json com tudo do usuário) ---------- */
@@ -688,27 +782,261 @@
 
   // Restaura: o perfil e os dados dele são substituídos pelos do arquivo; treinos/estruturas/exercícios
   // que não existem no aparelho são adicionados (os que já existem ficam como estão).
-  function importBackup(data) {
+  // Quando targetUserId é informado (conta autenticada no Supabase), importa os dados para essa conta.
+  function importBackup(data, { targetUserId = null } = {}) {
     validateBackup(data);
     const u = data.user;
-    const list = users().filter((x) => x.id !== u.id);
-    list.push({ ...u, onboarded: u.onboarded !== false });
-    const others = read(KEY.history, []).filter((h) => h.userId !== u.id);
-    const entries = [[KEY.users, list], [KEY.history, [...others, ...(data.history || [])]]];
-    PER_USER.forEach((k) => entries.push([KEY[k] + u.id, data.perUser?.[k] ?? null]));
+    const destId = targetUserId || u.id;
+    const existingDest = users().find((x) => x.id === destId);
+    const list = users().filter((x) => x.id !== destId);
+    list.push({
+      ...(existingDest || {}),
+      ...u,
+      id: destId,
+      email: existingDest?.email || u.email || "",
+      remote: existingDest?.remote || Boolean(targetUserId),
+      rankingOptIn: existingDest?.rankingOptIn ?? u.rankingOptIn ?? true,
+      onboarded: u.onboarded !== false,
+    });
+    const others = read(KEY.history, []).filter((h) => h.userId !== destId);
+    const importedHistory = (data.history || []).map((h) => ({ ...h, userId: destId }));
+    const entries = [[KEY.users, list], [KEY.history, [...others, ...importedHistory]]];
+    PER_USER.forEach((k) => entries.push([KEY[k] + destId, data.perUser?.[k] ?? null]));
+    const remapOwner = (item) => {
+      if (!targetUserId) return item;
+      const isMine = item.ownerId === u.id || (!item.ownerId && item.createdBy && item.createdBy === u.name);
+      return isMine ? { ...item, ownerId: destId } : item;
+    };
     const merge = (key, items) => {
       if (!Array.isArray(items)) return;
       const current = read(key, []);
       const ids = new Set(current.map((x) => x.id));
-      entries.push([key, [...current, ...items.filter((x) => !ids.has(x.id))]]);
+      entries.push([key, [...current, ...items.filter((x) => !ids.has(x.id)).map(remapOwner)]]);
     };
     merge(KEY.workouts, data.workouts);
     merge(KEY.structures, data.structures);
     merge(KEY.customExercises, data.customExercises);
 
-    entries.push([KEY.currentUser, u.id]);
+    entries.push([KEY.currentUser, destId]);
     if (!writeBatch(entries)) throw new Error("Não foi possível restaurar o backup. Libere espaço e tente novamente.");
+    emitChange("full", destId, destId);
     return currentUser();
+  }
+
+  /* ---------- Migração de dados locais → conta remota e snapshot do Supabase ---------- */
+
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function localOnlyProfiles() {
+    const allHistory = read(KEY.history, []);
+    const allWorkouts = workouts();
+    const allStructures = structures();
+    return users()
+      .filter((u) => !u.remote && !UUID_RE.test(u.id) && !u.migratedTo)
+      .map((u) => ({
+        user: u,
+        historyCount: allHistory.filter((h) => h.userId === u.id).length,
+        workoutCount: allWorkouts.filter((w) => ownerOf(w) === u.id).length,
+        structureCount: allStructures.filter((s) => ownerOf(s) === u.id).length,
+      }));
+  }
+
+  function migrateLocalProfile(localUserId, remoteUserId) {
+    const src = users().find((u) => u.id === localUserId);
+    const dst = users().find((u) => u.id === remoteUserId);
+    if (!src || !dst || localUserId === remoteUserId) return null;
+
+    const now = new Date().toISOString();
+    const nextUsers = users().map((u) => {
+      if (u.id === localUserId) return { ...u, migratedTo: remoteUserId, migratedAt: now };
+      if (u.id === remoteUserId) {
+        return {
+          ...u,
+          name: u.name || src.name,
+          age: u.age ?? src.age ?? null,
+          sex: u.sex || src.sex || "",
+          equipment: u.equipment?.length ? u.equipment : src.equipment || [],
+          style: src.style || u.style || "energia",
+          onboarded: true,
+          tourDone: Boolean(u.tourDone || src.tourDone),
+          updatedAt: now,
+        };
+      }
+      return u;
+    });
+
+    const allHistory = read(KEY.history, []);
+    const existingRemoteSessions = new Set(allHistory.filter((h) => h.userId === remoteUserId).map((h) => h.sessionId || h.id));
+    const migratedHistory = allHistory
+      .filter((h) => h.userId === localUserId && !existingRemoteSessions.has(h.sessionId || h.id))
+      .map((h) => ({ ...h, id: newId("h"), userId: remoteUserId, userName: dst.name || src.name, updatedAt: now }));
+
+    const nextWorkouts = workouts().map((w) =>
+      ownerOf(w) === localUserId ? { ...w, ownerId: remoteUserId, createdBy: dst.name || src.name, updatedAt: now } : w
+    );
+    const nextStructures = structures().map((st) =>
+      ownerOf(st) === localUserId ? { ...st, ownerId: remoteUserId, createdBy: dst.name || src.name, updatedAt: now } : st
+    );
+    const nextCustomExercises = customExercises().map((ex) =>
+      ex.ownerId === localUserId || (!ex.ownerId && ex.createdBy === src.name)
+        ? { ...ex, ownerId: remoteUserId, createdBy: dst.name || src.name, updatedAt: now }
+        : ex
+    );
+
+    const mergeObj = (a, b) => ({ ...(a || {}), ...(b || {}) });
+    const srcSaved = saved(localUserId);
+    const dstSaved = saved(remoteUserId);
+    const mergedSaved = {
+      workouts: [...new Set([...dstSaved.workouts, ...srcSaved.workouts])],
+      structures: [...new Set([...dstSaved.structures, ...srcSaved.structures])],
+    };
+
+    const srcWlog = read(KEY.weightLog + localUserId, {});
+    const dstWlog = read(KEY.weightLog + remoteUserId, {});
+    const mergedWlog = { ...dstWlog };
+    Object.entries(srcWlog).forEach(([exId, rows]) => {
+      const byDay = new Map((mergedWlog[exId] || []).map((r) => [r.date, r]));
+      (rows || []).forEach((r) => {
+        const prev = byDay.get(r.date);
+        if (!prev || r.weight > prev.weight) byDay.set(r.date, r);
+      });
+      mergedWlog[exId] = [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+    });
+
+    const entries = [
+      [KEY.users, nextUsers],
+      [KEY.history, [...allHistory, ...migratedHistory]],
+      [KEY.workouts, nextWorkouts],
+      [KEY.structures, nextStructures],
+      [KEY.customExercises, nextCustomExercises],
+      [KEY.plan + remoteUserId, plan(remoteUserId) || plan(localUserId)],
+      [KEY.saved + remoteUserId, mergedSaved],
+      [KEY.session + remoteUserId, session(remoteUserId) || session(localUserId)],
+      [KEY.rest + remoteUserId, restState(remoteUserId) || restState(localUserId)],
+      [KEY.notes + remoteUserId, mergeObj(read(KEY.notes + localUserId, {}), read(KEY.notes + remoteUserId, {}))],
+      [KEY.exerciseNotes + remoteUserId, mergeObj(read(KEY.exerciseNotes + localUserId, {}), read(KEY.exerciseNotes + remoteUserId, {}))],
+      [KEY.exerciseLoads + remoteUserId, mergeObj(read(KEY.exerciseLoads + localUserId, {}), read(KEY.exerciseLoads + remoteUserId, {}))],
+      [KEY.weightLog + remoteUserId, mergedWlog],
+    ];
+
+    if (!writeBatch(entries)) return null;
+    emitChange("full", remoteUserId, remoteUserId);
+    return currentUser();
+  }
+
+  function readAppState(userId) {
+    return {
+      plan: read(KEY.plan + userId, null),
+      saved: saved(userId),
+      active_session: read(KEY.session + userId, null),
+      active_rest: read(KEY.rest + userId, null),
+      workout_notes: read(KEY.notes + userId, {}),
+      exercise_notes: read(KEY.exerciseNotes + userId, {}),
+      exercise_loads: read(KEY.exerciseLoads + userId, {}),
+      weight_log: read(KEY.weightLog + userId, {}),
+    };
+  }
+
+  // Aplica dados baixados do Supabase preservando itens ainda pendentes na fila offline.
+  function applyRemoteSnapshot(userId, remote, pending = {}) {
+    const entries = [];
+    const pendingWorkouts = new Set(pending.workouts || []);
+    const deletedWorkouts = new Set(pending.deletedWorkouts || []);
+    const pendingStructures = new Set(pending.structures || []);
+    const deletedStructures = new Set(pending.deletedStructures || []);
+    const pendingExercises = new Set(pending.customExercises || []);
+    const deletedExercises = new Set(pending.deletedExercises || []);
+    const pendingHistory = new Set(pending.history || []);
+    const deletedHistory = new Set(pending.deletedHistory || []);
+
+    if (remote.profile && !pending.profile) {
+      const list = users();
+      const idx = list.findIndex((u) => u.id === userId);
+      const next = { ...(idx >= 0 ? list[idx] : {}), ...remote.profile, id: userId, remote: true };
+      if (idx >= 0) list[idx] = next;
+      else list.push(next);
+      entries.push([KEY.users, list]);
+    }
+
+    if (remote.appState && !pending.appState) {
+      entries.push([KEY.plan + userId, remote.appState.plan ?? null]);
+      entries.push([KEY.saved + userId, remote.appState.saved || { workouts: [], structures: [] }]);
+      entries.push([KEY.session + userId, remote.appState.active_session ?? null]);
+      entries.push([KEY.rest + userId, remote.appState.active_rest ?? null]);
+      entries.push([KEY.notes + userId, remote.appState.workout_notes || {}]);
+      entries.push([KEY.exerciseNotes + userId, remote.appState.exercise_notes || {}]);
+      entries.push([KEY.exerciseLoads + userId, remote.appState.exercise_loads || {}]);
+      entries.push([KEY.weightLog + userId, remote.appState.weight_log || {}]);
+    }
+
+    if (Array.isArray(remote.workouts)) {
+      const localMap = new Map(workouts().map((w) => [w.id, w]));
+      const merged = new Map();
+      // Mantém itens de fábrica ou locais de perfis locais não-remotos, sobrescrevendo pelos do servidor
+      workouts().forEach((w) => {
+        const owner = ownerOf(w);
+        if (pendingWorkouts.has(w.id) || (owner !== userId && owner !== MEGGYM && !UUID_RE.test(owner))) merged.set(w.id, w);
+      });
+      remote.workouts.forEach((w) => {
+        if (deletedWorkouts.has(w.id)) return;
+        if (pendingWorkouts.has(w.id) && localMap.has(w.id)) merged.set(w.id, localMap.get(w.id));
+        else merged.set(w.id, w);
+      });
+      entries.push([KEY.workouts, [...merged.values()]]);
+    }
+
+    if (Array.isArray(remote.structures)) {
+      const localMap = new Map(structures().map((s) => [s.id, s]));
+      const merged = new Map();
+      structures().forEach((s) => {
+        const owner = ownerOf(s);
+        if (pendingStructures.has(s.id) || (owner !== userId && owner !== MEGGYM && !UUID_RE.test(owner))) merged.set(s.id, s);
+      });
+      remote.structures.forEach((s) => {
+        if (deletedStructures.has(s.id)) return;
+        if (pendingStructures.has(s.id) && localMap.has(s.id)) merged.set(s.id, localMap.get(s.id));
+        else merged.set(s.id, s);
+      });
+      entries.push([KEY.structures, [...merged.values()]]);
+    }
+
+    if (Array.isArray(remote.customExercises)) {
+      const localMap = new Map(customExercises().map((e) => [e.id, e]));
+      const merged = new Map();
+      customExercises().forEach((e) => {
+        if (e.ownerId !== userId || pendingExercises.has(e.id)) merged.set(e.id, e);
+      });
+      remote.customExercises.forEach((e) => {
+        if (deletedExercises.has(e.id)) return;
+        if (pendingExercises.has(e.id) && localMap.has(e.id)) merged.set(e.id, localMap.get(e.id));
+        else merged.set(e.id, e);
+      });
+      entries.push([KEY.customExercises, [...merged.values()]]);
+    }
+
+    if (Array.isArray(remote.history)) {
+      const all = read(KEY.history, []);
+      const otherUsers = all.filter((h) => h.userId !== userId);
+      const localMine = new Map(all.filter((h) => h.userId === userId).map((h) => [h.id, h]));
+      const merged = new Map();
+      localMine.forEach((h, id) => {
+        if (pendingHistory.has(id)) merged.set(id, h);
+      });
+      remote.history.forEach((h) => {
+        if (deletedHistory.has(h.id)) return;
+        if (pendingHistory.has(h.id) && localMine.has(h.id)) merged.set(h.id, localMine.get(h.id));
+        else merged.set(h.id, h);
+      });
+      entries.push([KEY.history, [...otherUsers, ...merged.values()]]);
+    }
+
+    if (!entries.length) return true;
+    suppressChange = true;
+    try {
+      return writeBatch(entries);
+    } finally {
+      suppressChange = false;
+    }
   }
 
   window.MegStore = {
@@ -721,10 +1049,15 @@
     currentUser,
     findByName,
     createUser,
+    upsertUser,
     updateUser,
     loginById,
     renameUser,
     logout,
+    localOnlyProfiles,
+    migrateLocalProfile,
+    readAppState,
+    applyRemoteSnapshot,
     customExercises,
     saveExercise,
     deleteExercise,

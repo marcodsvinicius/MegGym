@@ -645,3 +645,52 @@
 .mini-arcade .n i:first-child {
   background: var(--arcade-glow);
 }
+
+/* Autenticação Supabase e migração de dados locais */
+.auth-step {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.auth-brand {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space-2);
+}
+
+.auth-brand h1 {
+  font-size: var(--fs-display);
+  font-weight: var(--fw-heavy);
+}
+
+.auth-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2-5);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.auth-check input[type="checkbox"] {
+  width: var(--space-4-5);
+  height: var(--space-4-5);
+  margin-top: var(--space-0-5);
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.auth-notice-error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.auth-notice-ok {
+  border-color: var(--success);
+}
+
+.migration-card {
+  display: grid;
+  gap: var(--space-3);
+}

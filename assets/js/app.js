@@ -5,6 +5,8 @@
   const { loadData, escapeHtml, safeUrl, safeColor, youtubeId, difficultyBadge, normalizeText, DIFFICULTIES, EQUIPMENT, EQUIPMENT_ICONS, equipmentLabels, canDo, icon, BAND_COLORS, usesWeight, usesBand, loadText, slugify, EXERCISE_TYPES, PATTERNS, exerciseType, groupIcon } =
     window.MegGym;
   const Store = window.MegStore;
+  const Sync = window.MegSync;
+  const isSupabase = () => window.MEGGYM_CONFIG?.BACKEND === "supabase" && Boolean(window.Supa);
 
   const $ = (id) => document.getElementById(id);
   const app = $("app");
@@ -15,6 +17,7 @@
   const filters = { search: "", difficulty: "" };
   let timer = null; // cronômetro do treino em andamento
   let equipFilter = true; // mostrar só exercícios que o usuário consegue fazer com os equipamentos dele
+  let rankingPeriod = "week"; // "week" | "month" | "all"
 
   /* ================= Dados ================= */
 
@@ -2511,6 +2514,111 @@
       </section>`;
   }
 
+  function initialsOf(name) {
+    return String(name || "?")
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0] || "")
+      .join("")
+      .toUpperCase() || "?";
+  }
+
+  function rankingRowHtml(row) {
+    const daysLabel = `${row.active_days} ${row.active_days === 1 ? "dia" : "dias"}`;
+    const sessLabel = `${row.sessions_count} ${row.sessions_count === 1 ? "treino" : "treinos"}`;
+    const streakLabel = row.streak_days > 0 ? ` · ${row.streak_days} seguidos` : "";
+    return `
+      <li class="ranking-row ${row.is_me ? "ranking-row-me" : ""}">
+        <span class="ranking-pos">${row.rank_pos}º</span>
+        <span class="avatar ranking-avatar" aria-hidden="true">${escapeHtml(initialsOf(row.display_name))}</span>
+        <div class="item-main">
+          <div class="item-title">${escapeHtml(row.display_name)}${row.is_me ? ` <span class="badge ranking-me-badge">Você</span>` : ""}</div>
+          <div class="meta">${daysLabel} · ${sessLabel}${streakLabel}</div>
+        </div>
+        <div class="ranking-pts"><strong>${row.points}</strong><span>pts</span></div>
+      </li>`;
+  }
+
+  async function loadRanking(period = rankingPeriod, { force = false } = {}) {
+    const slot = $("ranking-content");
+    if (!slot || !user) return;
+    if (user.rankingOptIn === false) {
+      slot.innerHTML = `
+        <section class="card ranking-optout">
+          <div class="ranking-optout-head">${icon("lock")}<div><h3>Você está fora do ranking</h3><p class="meta">Ative para aparecer com seu nome e consistência. Seu histórico detalhado, cargas e dados pessoais continuam privados.</p></div></div>
+          <button class="btn btn-primary btn-block" type="button" id="ranking-join-btn">${icon("emoji_events", "mi-inline")} Participar do ranking</button>
+        </section>`;
+      $("ranking-join-btn")?.addEventListener("click", async () => {
+        user = Store.updateUser(user.id, { rankingOptIn: true });
+        await Sync?.flush();
+        toast("Você entrou no ranking!", "success");
+        loadRanking(period, { force: true });
+      });
+      return;
+    }
+
+    slot.innerHTML = `<div class="state">Carregando ranking…</div>`;
+    try {
+      const rows = await Sync.fetchRanking(period, { force });
+      if (!$("ranking-content")) return;
+      const me = rows.find((r) => r.is_me);
+      const active = rows.filter((r) => r.points > 0);
+      const top3 = active.slice(0, 3);
+      const podiumOrder = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
+      const meCard = me
+        ? `<section class="card ranking-me-card">
+            <div class="ranking-me-top">
+              <div>
+                <p class="eyebrow-text">Sua posição</p>
+                <h3 class="ranking-me-rank">${me.points > 0 ? `${me.rank_pos}º lugar` : "Sem pontos ainda"}</h3>
+              </div>
+              <div class="ranking-me-score"><strong>${me.points}</strong><span>pontos</span></div>
+            </div>
+            <div class="ranking-me-stats">
+              <span>${icon("today", "mi-inline")} ${me.active_days} ${me.active_days === 1 ? "dia ativo" : "dias ativos"}</span>
+              <span>${icon("check_circle", "mi-inline")} ${me.sessions_count} ${me.sessions_count === 1 ? "treino" : "treinos"}</span>
+              <span>${icon("local_fire_department", "mi-inline")} ${me.streak_days} ${me.streak_days === 1 ? "dia seguido" : "dias seguidos"}</span>
+            </div>
+          </section>`
+        : "";
+      const podiumHtml =
+        top3.length >= 2
+          ? `<section class="ranking-podium" aria-label="Pódio">
+              ${podiumOrder
+                .map(
+                  (r) => `
+                <article class="podium-card podium-pos-${r.rank_pos} ${r.is_me ? "podium-me" : ""}">
+                  <span class="podium-rank">${r.rank_pos}º</span>
+                  <span class="avatar podium-avatar" aria-hidden="true">${escapeHtml(initialsOf(r.display_name))}</span>
+                  <strong class="podium-name">${escapeHtml(r.display_name)}</strong>
+                  <span class="podium-pts">${r.points} pts</span>
+                  <span class="meta">${r.active_days}d · ${r.streak_days} seq.</span>
+                </article>`
+                )
+                .join("")}
+            </section>`
+          : "";
+      const listHtml = active.length
+        ? `<section class="subsection">
+            <div class="subsection-head"><h3 class="subsection-title">Classificação</h3><button class="btn btn-sm" type="button" id="ranking-refresh">${icon("replay", "mi-inline")} Atualizar</button></div>
+            <ol class="ranking-list">${rows.map(rankingRowHtml).join("")}</ol>
+          </section>`
+        : empty("emoji_events", "Nenhum treino concluído neste período ainda. Conclua seu treino para inaugurar o ranking!", `<a class="btn btn-primary" href="#/treinos">Ver treinos</a>`);
+
+      slot.innerHTML = `${meCard}${podiumHtml}${listHtml}`;
+      $("ranking-refresh")?.addEventListener("click", () => loadRanking(period, { force: true }));
+    } catch {
+      if (!$("ranking-content")) return;
+      slot.innerHTML = empty(
+        "public",
+        "Não foi possível carregar o ranking agora. Confira sua conexão e tente novamente.",
+        `<button class="btn btn-primary" type="button" id="ranking-retry">Tentar novamente</button>`
+      );
+      $("ranking-retry")?.addEventListener("click", () => loadRanking(period, { force: true }));
+    }
+  }
+
   function renderActivity(params) {
     setHeader("Atividade", {
       action: `<a class="icon-btn" href="#/atividade/exportar" aria-label="Exportar para análise" title="Exportar para análise">${icon("download")}</a><a class="icon-btn" href="#/atividade/configuracoes" aria-label="Configurações" title="Configurações">
@@ -2522,14 +2630,11 @@
     const weekAgo = Date.now() - 7 * 86400000;
     const thisWeek = history.filter((h) => new Date(h.finishedAt).getTime() >= weekAgo).length;
     const highlight = params.get("feito");
-    const initials = user.name
-      .split(" ")
-      .slice(0, 2)
-      .map((p) => p[0])
-      .join("")
-      .toUpperCase();
+    const initials = initialsOf(user.name);
 
-    const tabs = [["resumo", "Resumo"], ["evolucao", "Evolução"], ["historico", "Histórico"]];
+    const tabs = isSupabase()
+      ? [["resumo", "Resumo"], ["evolucao", "Evolução"], ["ranking", "Ranking"], ["historico", "Histórico"]]
+      : [["resumo", "Resumo"], ["evolucao", "Evolução"], ["historico", "Histórico"]];
     const tab = tabs.some(([id]) => id === params.get("aba")) ? params.get("aba") : highlight ? "historico" : "resumo";
     const historyRow = (h) => `
       <li><a class="item-row item-link ${h.id === highlight ? "highlight" : ""}" href="#/atividade/historico/${encodeURIComponent(h.id)}">
@@ -2577,6 +2682,18 @@
            ${muscleBalanceHtml(history)}
            ${exerciseProgressHtml()}`
         : empty("insights", "Sua evolução aparece aqui depois do primeiro treino: semanas, músculos trabalhados e cargas.", `<a class="btn btn-primary" href="#/treinos">Ver treinos</a>`);
+    } else if (tab === "ranking") {
+      const periods = [["week", "Semana"], ["month", "Mês"], ["all", "Geral"]];
+      body = `
+        <section class="ranking-page">
+          <div class="segmented" role="radiogroup" aria-label="Período do ranking" id="ranking-period">
+            ${periods
+              .map(([id, label]) => `<button type="button" role="radio" data-ranking-period="${id}" aria-checked="${rankingPeriod === id}">${label}</button>`)
+              .join("")}
+          </div>
+          <p class="meta ranking-rule">Consistência: 10 pts por dia ativo, 2 pts por treino (até 2/dia) e 3 pts por dia de sequência.</p>
+          <div id="ranking-content" aria-live="polite"></div>
+        </section>`;
     } else {
       // Histórico agrupado por mês.
       const byMonth = [];
@@ -2604,6 +2721,17 @@
         ${tabs.map(([id, label]) => `<a role="tab" href="#/atividade?aba=${id}" aria-selected="${id === tab}" ${id === tab ? 'aria-current="page"' : ""}>${label}</a>`).join("")}
       </nav>
       ${body}`;
+
+    if (tab === "ranking") {
+      $("ranking-period")?.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-ranking-period]");
+        if (!btn) return;
+        rankingPeriod = btn.dataset.rankingPeriod;
+        $("ranking-period").querySelectorAll("[data-ranking-period]").forEach((b) => b.setAttribute("aria-checked", String(b === btn)));
+        loadRanking(rankingPeriod);
+      });
+      loadRanking(rankingPeriod);
+    }
   }
 
   /* ---------- Resumo para compartilhar (imagem gerada no aparelho) ---------- */
@@ -2982,10 +3110,24 @@
     });
   }
 
+  function syncSummaryText(st) {
+    if (!st) return "";
+    if (st.syncing) return "Sincronizando…";
+    if (!st.online) return st.pendingCount ? `Sem internet · ${st.pendingCount} pendente(s)` : "Sem internet · modo offline";
+    if (st.pendingCount) return `${st.pendingCount} ${st.pendingCount === 1 ? "alteração pendente" : "alterações pendentes"}`;
+    if (st.lastError) return st.lastError;
+    if (st.lastSyncAt) return `Sincronizado · ${formatDateTime(st.lastSyncAt)}`;
+    return "Conectado à nuvem";
+  }
+
   function renderSettings() {
     setTab("atividade");
     setHeader("Configurações", { back: "#/atividade" });
     const theme = window.MegTheme ? window.MegTheme.get() : "auto";
+    const cloud = isSupabase();
+    const syncState = cloud ? Sync?.status() : null;
+    const localPending = cloud ? Store.localOnlyProfiles() : [];
+    const rankingOn = user.rankingOptIn !== false;
     app.innerHTML = `
       <section class="settings-group">
         <h2 class="settings-title">Personalização</h2>
@@ -2995,6 +3137,40 @@
         ${modePickerHtml(theme, "theme-picker")}
         <p class="meta">${theme === "auto" ? "Segue o tema do seu celular." : "Escolhido por você neste aparelho."}</p>
       </section>
+
+      ${
+        cloud
+          ? `<section class="settings-group">
+              <h2 class="settings-title">Nuvem e ranking</h2>
+              <div class="settings-list">
+                <button class="settings-item" type="button" id="sync-now-btn">
+                  <span class="settings-icon">${icon("replay")}</span>
+                  <span class="item-main"><span class="item-title">Sincronizar agora</span><br><span class="meta" id="sync-status-meta">${escapeHtml(
+                    [user.email || window.Supa?.session?.email || "", syncSummaryText(syncState)].filter(Boolean).join(" · ")
+                  )}</span></span>
+                </button>
+                <button class="settings-item" type="button" id="ranking-toggle-btn" role="switch" aria-checked="${rankingOn}">
+                  <span class="settings-icon">${icon(rankingOn ? "emoji_events" : "lock")}</span>
+                  <span class="item-main"><span class="item-title">Aparecer no ranking</span><br><span class="meta">${
+                    rankingOn ? "Visível com seu nome e consistência" : "Oculto — só você vê seus treinos"
+                  }</span></span>
+                  <span class="badge">${rankingOn ? "Ativo" : "Oculto"}</span>
+                </button>
+                ${
+                  localPending.length
+                    ? `<button class="settings-item" type="button" id="import-local-btn">
+                        <span class="settings-icon">${icon("restore")}</span>
+                        <span class="item-main"><span class="item-title">Importar dados deste aparelho</span><br><span class="meta">${localPending.length} ${
+                          localPending.length === 1 ? "perfil local encontrado" : "perfis locais encontrados"
+                        }</span></span>
+                        <span class="chevron" aria-hidden="true">›</span>
+                      </button>`
+                    : ""
+                }
+              </div>
+            </section>`
+          : ""
+      }
 
       <section class="settings-group">
         <h2 class="settings-title">App</h2>
@@ -3020,7 +3196,11 @@
 
       <section class="settings-group">
         <h2 class="settings-title">Backup</h2>
-        <p class="meta settings-description">Seus dados ficam só neste aparelho. Salve um arquivo de backup para não perder histórico, pesos e anotações, ou para levar para outro celular.</p>
+        <p class="meta settings-description">${
+          cloud
+            ? "Seus dados sincronizam automaticamente com a sua conta. Você ainda pode exportar ou importar um backup em arquivo quando quiser."
+            : "Seus dados ficam só neste aparelho. Salve um arquivo de backup para não perder histórico, pesos e anotações, ou para levar para outro celular."
+        }</p>
         <div class="settings-list">
           <button class="settings-item" type="button" id="backup-export">
             <span class="settings-icon">${icon("download")}</span>
@@ -3052,7 +3232,7 @@
           </button>
           <button class="settings-item settings-danger" type="button" id="logout-btn">
             <span class="settings-icon">${icon("logout")}</span>
-            <span class="item-main"><span class="item-title">Sair</span><br><span class="meta">Trocar de perfil neste aparelho</span></span>
+            <span class="item-main"><span class="item-title">Sair</span><br><span class="meta">${cloud ? "Desconectar sua conta neste aparelho" : "Trocar de perfil neste aparelho"}</span></span>
           </button>
         </div>
       </section>`;
@@ -3069,14 +3249,35 @@
       window.MegTheme?.setStyle(e.target.value);
       toast(`Estilo ${STYLE_INFO.find(([id]) => id === e.target.value)[1]} aplicado.`, "success");
     });
+    $("sync-now-btn")?.addEventListener("click", async () => {
+      const meta = $("sync-status-meta");
+      if (meta) meta.textContent = "Sincronizando…";
+      const ok = await Sync?.syncNow();
+      user = Store.currentUser() || user;
+      toast(ok ? "Dados sincronizados!" : "Sem conexão no momento. Suas alterações continuam salvas aqui.", ok ? "success" : "");
+      if (location.hash.startsWith("#/atividade/configuracoes")) renderSettings();
+    });
+    $("ranking-toggle-btn")?.addEventListener("click", async () => {
+      const next = user.rankingOptIn === false;
+      user = Store.updateUser(user.id, { rankingOptIn: next });
+      Sync?.clearRankingCache();
+      Sync?.flush().catch(() => {});
+      toast(next ? "Você agora aparece no ranking." : "Você ficou oculto no ranking.", "success");
+      renderSettings();
+    });
+    $("import-local-btn")?.addEventListener("click", () => openLocalMigrationScreen());
     $("backup-export").addEventListener("click", () => {
       downloadBackup();
       renderSettings();
     });
     $("backup-import").addEventListener("click", () => restoreFromFile());
     $("tour-again").addEventListener("click", showTour);
-    $("logout-btn").addEventListener("click", () => {
-      if (!confirm("Sair deste perfil?")) return;
+    $("logout-btn").addEventListener("click", async () => {
+      if (!confirm(cloud ? "Sair da sua conta?" : "Sair deste perfil?")) return;
+      if (cloud) {
+        await Promise.race([Sync?.flush().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+        await window.Supa.signOut();
+      }
       Store.logout();
       user = null;
       location.hash = "#/inicio";
@@ -3095,7 +3296,7 @@
     $("profile-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const { values, errors } = readProfileFields(e.target);
-      const duplicate = Store.findByName(values.name);
+      const duplicate = !isSupabase() && Store.findByName(values.name);
       if (!errors.length && duplicate && duplicate.id !== user.id) errors.push(["pf-name", "Já existe outro perfil com esse nome neste aparelho."]);
       showFieldErrors(e.target, errors);
       if (errors.length) return;
@@ -3433,39 +3634,343 @@
       toast("Esse arquivo não é um backup válido do MegGym. Seus dados não foram alterados.", "error");
       return;
     }
-    const exists = Store.users().some((u) => u.id === data.user.id);
+    const targetUserId = isSupabase() && user ? user.id : null;
+    const exists = targetUserId || Store.users().some((u) => u.id === data.user.id);
     const ok = await confirmSheet({
       icon: "restore",
       title: `Restaurar ${data.user.name}?`,
-      text: `Backup de ${formatDateTime(data.createdAt)} · ${(data.history || []).length} treinos no histórico.${exists ? " Os dados atuais deste perfil neste aparelho serão substituídos pelos do arquivo." : ""}`,
+      text: `Backup de ${formatDateTime(data.createdAt)} · ${(data.history || []).length} treinos no histórico.${exists ? " Os dados atuais deste perfil serão substituídos pelos do arquivo." : ""}`,
       confirmLabel: "Restaurar",
       cancelLabel: "Cancelar",
     });
     if (!ok) return;
     try {
-      user = Store.importBackup(data);
+      user = Store.importBackup(data, { targetUserId });
     } catch (err) {
       toast(err.message, "error");
       return;
     }
+    if (isSupabase()) Sync?.flush().catch(() => {});
     toast("Backup restaurado!", "success");
     location.hash = "#/inicio";
     enterApp();
   }
 
-  /* ================= Onboarding ================= */
+  /* ================= Autenticação (Supabase) e Onboarding ================= */
 
-  // Estado do onboarding: step 1..3 e dados preenchidos. "existing" = perfil antigo completando dados.
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const APP_URL = () => location.origin + location.pathname;
+
+  function authErrorMessage(err) {
+    const code = String(err?.code || "");
+    const msg = String(err?.message || "");
+    if (err instanceof TypeError) return "Sem conexão com o servidor. Confira sua internet e tente novamente.";
+    if (code === "invalid_credentials" || /invalid login credentials/i.test(msg))
+      return "E-mail ou senha incorretos. Confira e tente de novo, ou use “Esqueci minha senha”.";
+    if (code === "email_not_confirmed" || /email not confirmed/i.test(msg))
+      return "Seu e-mail ainda não foi confirmado. Abra o link enviado para o seu e-mail e depois entre.";
+    if (code === "user_already_exists" || code === "email_exists" || /already registered/i.test(msg))
+      return "Já existe uma conta com esse e-mail. Use “Entrar” ou “Esqueci minha senha”.";
+    if (code === "weak_password") return "Senha fraca. Use pelo menos 8 caracteres, misturando letras e números.";
+    if (code === "same_password") return "A nova senha precisa ser diferente da atual.";
+    if (code === "over_email_send_rate_limit") return "Muitos e-mails enviados em pouco tempo. Aguarde alguns minutos.";
+    if (code === "over_request_rate_limit" || err?.status === 429) return "Muitas tentativas. Aguarde alguns minutos e tente novamente.";
+    if (code === "email_address_invalid" || code === "validation_failed") return "E-mail inválido.";
+    if (code === "otp_expired" || /expired/i.test(msg)) return "Esse link expirou. Solicite um novo.";
+    return msg || "Não foi possível concluir. Tente novamente.";
+  }
+
+  // Estado do onboarding: step 1..4 e dados preenchidos. "existing" = perfil completando dados.
   let onboarding = null;
+  let authMode = "login"; // "login" | "signup" | "forgot" | "newpass"
+  let authBanner = { text: "", type: "" };
 
-  function showLogin() {
+  function showLogin(mode = "login", banner = { text: "", type: "" }) {
     resumeDock.classList.add("hidden");
     document.body.classList.remove("has-resume");
     clearInterval(timer);
     $("app-shell").classList.add("hidden");
     $("login-screen").classList.remove("hidden");
+    if (isSupabase()) {
+      onboarding = null;
+      authMode = mode;
+      authBanner = banner || { text: "", type: "" };
+      renderAuthScreen();
+      return;
+    }
     onboarding = { step: 1, values: { equipment: [] }, existing: null };
     renderOnboarding();
+  }
+
+  function renderAuthScreen() {
+    const box = $("onboarding");
+    const localCount = Store.localOnlyProfiles().length;
+    const isTabMode = authMode === "login" || authMode === "signup";
+    const bannerHtml = authBanner.text
+      ? `<div class="notice ${authBanner.type === "error" ? "auth-notice-error" : "auth-notice-ok"}" role="alert">${escapeHtml(authBanner.text)}</div>`
+      : "";
+
+    let formHtml = "";
+    if (authMode === "login") {
+      formHtml = `
+        <form class="form-stack" id="auth-login-form" novalidate>
+          <div class="field">
+            <label for="auth-email">E-mail</label>
+            <input class="input" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
+          </div>
+          <div class="field">
+            <label for="auth-password">Senha</label>
+            <input class="input" id="auth-password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+          </div>
+          <label class="auth-check"><input type="checkbox" id="auth-show-pass"><span>Mostrar senha</span></label>
+          <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">Entrar</button>
+          <button class="btn btn-ghost btn-block" type="button" data-auth-switch="forgot">Esqueci minha senha</button>
+        </form>`;
+    } else if (authMode === "signup") {
+      formHtml = `
+        <form class="form-stack" id="auth-signup-form" novalidate>
+          <div class="field">
+            <label for="auth-name">Seu nome</label>
+            <input class="input" id="auth-name" type="text" autocomplete="name" maxlength="40" placeholder="Como aparece no perfil e no ranking" required>
+          </div>
+          <div class="field">
+            <label for="auth-email">E-mail</label>
+            <input class="input" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
+          </div>
+          <div class="field">
+            <label for="auth-password">Senha</label>
+            <input class="input" id="auth-password" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required>
+          </div>
+          <div class="field">
+            <label for="auth-password2">Confirmar senha</label>
+            <input class="input" id="auth-password2" type="password" autocomplete="new-password" minlength="8" placeholder="Repita a senha" required>
+          </div>
+          <label class="auth-check"><input type="checkbox" id="auth-show-pass"><span>Mostrar senha</span></label>
+          <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">Criar conta</button>
+        </form>`;
+    } else if (authMode === "forgot") {
+      formHtml = `
+        <form class="form-stack" id="auth-forgot-form" novalidate>
+          <div>
+            <h2>Recuperar senha</h2>
+            <p class="page-subtitle">Enviaremos um link para o seu e-mail criar uma nova senha.</p>
+          </div>
+          <div class="field">
+            <label for="auth-email">E-mail</label>
+            <input class="input" id="auth-email" type="email" autocomplete="email" placeholder="voce@exemplo.com" required>
+          </div>
+          <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">Enviar link</button>
+          <button class="btn btn-ghost btn-block" type="button" data-auth-switch="login">Voltar para entrar</button>
+        </form>`;
+    } else {
+      formHtml = `
+        <form class="form-stack" id="auth-newpass-form" novalidate>
+          <div>
+            <h2>Criar nova senha</h2>
+            <p class="page-subtitle">Defina uma nova senha para voltar à sua conta.</p>
+          </div>
+          <div class="field">
+            <label for="auth-password">Nova senha</label>
+            <input class="input" id="auth-password" type="password" autocomplete="new-password" minlength="8" placeholder="Mínimo de 8 caracteres" required>
+          </div>
+          <div class="field">
+            <label for="auth-password2">Confirmar nova senha</label>
+            <input class="input" id="auth-password2" type="password" autocomplete="new-password" minlength="8" placeholder="Repita a nova senha" required>
+          </div>
+          <label class="auth-check"><input type="checkbox" id="auth-show-pass"><span>Mostrar senha</span></label>
+          <button class="btn btn-primary btn-block btn-lg" type="submit" id="auth-submit">Salvar nova senha</button>
+        </form>`;
+    }
+
+    box.innerHTML = `
+      <div class="onboarding-step auth-step">
+        <div class="auth-brand">
+          <img class="brand-logo" src="assets/icons/icon-192.png" alt="" width="72" height="72">
+          <h1>Meg<span class="accent">Gym</span></h1>
+          <p class="page-subtitle">Seus treinos em casa sincronizados na nuvem, com evolução e ranking.</p>
+        </div>
+        ${
+          localCount
+            ? `<div class="notice">${icon("restore", "mi-inline")} Encontramos dados salvos neste aparelho. Entre ou crie sua conta para trazê-los para a nuvem.</div>`
+            : ""
+        }
+        ${
+          isTabMode
+            ? `<div class="segmented" role="tablist" aria-label="Acesso à conta">
+                <button type="button" role="tab" data-auth-switch="login" aria-selected="${authMode === "login"}">Entrar</button>
+                <button type="button" role="tab" data-auth-switch="signup" aria-selected="${authMode === "signup"}">Criar conta</button>
+              </div>`
+            : ""
+        }
+        ${bannerHtml}
+        ${formHtml}
+      </div>`;
+
+    box.querySelectorAll("[data-auth-switch]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        authMode = btn.dataset.authSwitch;
+        authBanner = { text: "", type: "" };
+        renderAuthScreen();
+      })
+    );
+    $("auth-show-pass")?.addEventListener("change", (e) => {
+      const type = e.target.checked ? "text" : "password";
+      ["auth-password", "auth-password2"].forEach((id) => {
+        if ($(id)) $(id).type = type;
+      });
+    });
+
+    const runAuth = async (label, fn) => {
+      const btn = $("auth-submit");
+      const prev = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = label;
+      try {
+        await fn();
+      } catch (err) {
+        authBanner = { text: err.userMessage || authErrorMessage(err), type: "error" };
+        renderAuthScreen();
+      } finally {
+        if (btn.isConnected) {
+          btn.disabled = false;
+          btn.textContent = prev;
+        }
+      }
+    };
+
+    const failAuth = (message) => {
+      const err = new Error(message);
+      err.userMessage = message;
+      throw err;
+    };
+
+    $("auth-login-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runAuth("Entrando…", async () => {
+        const email = $("auth-email").value.trim();
+        const password = $("auth-password").value;
+        if (!EMAIL_RE.test(email)) failAuth("Digite um e-mail válido.");
+        if (!password) failAuth("Digite sua senha.");
+        await window.Supa.signIn(email, password);
+        user = await Sync.bootstrapSession();
+        if (!location.hash || location.hash === "#/") location.replace("#/inicio");
+        enterApp();
+      });
+    });
+
+    $("auth-signup-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runAuth("Criando conta…", async () => {
+        const name = $("auth-name").value.trim().replace(/\s+/g, " ");
+        const email = $("auth-email").value.trim();
+        const password = $("auth-password").value;
+        const password2 = $("auth-password2").value;
+        if (name.length < 2) failAuth("Digite seu nome (pelo menos 2 letras).");
+        if (!EMAIL_RE.test(email)) failAuth("Digite um e-mail válido.");
+        if (password.length < 8) failAuth("A senha precisa ter pelo menos 8 caracteres.");
+        if (password !== password2) failAuth("As senhas não são iguais.");
+        const result = await window.Supa.signUp(email, password, { display_name: name }, APP_URL());
+        if (result.confirmed) {
+          user = await Sync.bootstrapSession(name);
+          toast("Conta criada!", "success");
+          if (!location.hash || location.hash === "#/") location.replace("#/inicio");
+          enterApp();
+        } else {
+          authMode = "login";
+          authBanner = {
+            text: "Conta criada! Enviamos um link de confirmação para o seu e-mail. Depois de confirmar, entre aqui.",
+            type: "success",
+          };
+          renderAuthScreen();
+        }
+      });
+    });
+
+    $("auth-forgot-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runAuth("Enviando…", async () => {
+        const email = $("auth-email").value.trim();
+        if (!EMAIL_RE.test(email)) failAuth("Digite um e-mail válido.");
+        await window.Supa.recoverPassword(email, APP_URL());
+        authBanner = {
+          text: "Se esse e-mail tiver conta, você receberá um link para criar uma nova senha. Confira também o spam.",
+          type: "success",
+        };
+        renderAuthScreen();
+      });
+    });
+
+    $("auth-newpass-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runAuth("Salvando…", async () => {
+        const password = $("auth-password").value;
+        const password2 = $("auth-password2").value;
+        if (password.length < 8) failAuth("A senha precisa ter pelo menos 8 caracteres.");
+        if (password !== password2) failAuth("As senhas não são iguais.");
+        await window.Supa.updatePassword(password);
+        user = await Sync.bootstrapSession();
+        toast("Senha alterada!", "success");
+        if (!location.hash || location.hash === "#/") location.replace("#/inicio");
+        enterApp();
+      });
+    });
+  }
+
+  function openLocalMigrationScreen() {
+    const locals = Store.localOnlyProfiles();
+    if (!locals.length || !user) return;
+    resumeDock.classList.add("hidden");
+    document.body.classList.remove("has-resume");
+    $("app-shell").classList.add("hidden");
+    $("login-screen").classList.remove("hidden");
+    const box = $("onboarding");
+    box.innerHTML = `
+      <div class="onboarding-step form-stack">
+        <div>
+          <p class="eyebrow-text">Migração de dados</p>
+          <h1>Encontramos treinos neste aparelho</h1>
+          <p class="page-subtitle">Escolha um perfil salvo antes do login para trazer seu histórico, fichas, cargas e observações para a sua conta na nuvem.</p>
+        </div>
+        <div class="settings-list">
+          ${locals
+            .map(
+              ({ user: lu, historyCount, workoutCount, structureCount }) => `
+            <div class="card migration-card">
+              <div>
+                <strong>${escapeHtml(lu.name)}</strong>
+                <p class="meta">${historyCount} ${historyCount === 1 ? "treino no histórico" : "treinos no histórico"} · ${workoutCount} ${
+                  workoutCount === 1 ? "ficha" : "fichas"
+                }${structureCount ? ` · ${structureCount} ${structureCount === 1 ? "divisão" : "divisões"}` : ""}</p>
+              </div>
+              <button class="btn btn-primary btn-block" type="button" data-migrate-local="${escapeHtml(lu.id)}">${icon("upload", "mi-inline")} Importar para minha conta</button>
+            </div>`
+            )
+            .join("")}
+        </div>
+        <button class="btn btn-ghost btn-block" type="button" id="skip-local-migration">Continuar sem importar</button>
+      </div>`;
+
+    box.querySelectorAll("[data-migrate-local]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        btn.textContent = "Importando…";
+        const migrated = Store.migrateLocalProfile(btn.dataset.migrateLocal, user.id);
+        if (!migrated) {
+          toast("Não foi possível importar os dados locais.", "error");
+          btn.disabled = false;
+          btn.textContent = "Importar para minha conta";
+          return;
+        }
+        user = migrated;
+        await Sync?.flush();
+        toast("Dados importados para sua conta!", "success");
+        enterApp();
+      })
+    );
+    $("skip-local-migration")?.addEventListener("click", () => {
+      user = Store.updateUser(user.id, { localMigrationDismissed: true });
+      enterApp();
+    });
   }
 
   function startProfileCompletion(existingUser) {
@@ -3473,7 +3978,14 @@
     $("login-screen").classList.remove("hidden");
     onboarding = {
       step: 2,
-      values: { name: existingUser.name, age: existingUser.age, sex: existingUser.sex, equipment: existingUser.equipment || [] },
+      values: {
+        name: existingUser.name,
+        age: existingUser.age,
+        sex: existingUser.sex,
+        equipment: existingUser.equipment || [],
+        style: existingUser.style,
+        rankingOptIn: existingUser.rankingOptIn !== false,
+      },
       existing: existingUser,
     };
     renderOnboarding();
@@ -3534,7 +4046,7 @@
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         const { values: read, errors } = readProfileFields(form);
-        const duplicate = Store.findByName(read.name);
+        const duplicate = !isSupabase() && Store.findByName(read.name);
         if (!errors.length && duplicate && duplicate.id !== existing?.id)
           errors.push(["pf-name", "Já existe um perfil com esse nome neste aparelho. Use outro nome ou volte e toque nele."]);
         showFieldErrors(form, errors);
@@ -3573,6 +4085,7 @@
     // step 4: personalização
     if (!values.style) values.style = window.MegTheme ? window.MegTheme.getStyle() : "energia";
     if (!values.mode) values.mode = window.MegTheme ? window.MegTheme.get() : "auto";
+    if (values.rankingOptIn === undefined) values.rankingOptIn = true;
     box.innerHTML = `
       <form class="onboarding-step form-stack" id="ob-style" novalidate>
         ${stepDots(4)}
@@ -3586,6 +4099,11 @@
           <span class="label">Modo</span>
           ${modePickerHtml(values.mode, "ob-mode")}
         </div>
+        ${
+          isSupabase()
+            ? `<label class="auth-check"><input type="checkbox" id="ob-ranking-optin" ${values.rankingOptIn ? "checked" : ""}><span><strong>Participar do ranking de consistência</strong><br><small class="meta">Mostra apenas seu nome e consistência; seu histórico e cargas continuam privados.</small></span></label>`
+            : ""
+        }
         <div class="onboarding-actions">
           <button class="btn btn-ghost" type="button" data-ob="back">Voltar</button>
           <button class="btn btn-primary btn-lg" type="submit">Concluir</button>
@@ -3597,6 +4115,9 @@
         values.style = e.target.value;
         window.MegTheme?.setStyle(values.style); // prévia ao vivo
       }
+      if (e.target.id === "ob-ranking-optin") {
+        values.rankingOptIn = e.target.checked;
+      }
     });
     $("ob-mode").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-theme-choice]");
@@ -3607,7 +4128,15 @@
     });
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const profile = { name: values.name, age: values.age, sex: values.sex, equipment: values.equipment, style: values.style, onboarded: true };
+      const profile = {
+        name: values.name,
+        age: values.age,
+        sex: values.sex,
+        equipment: values.equipment,
+        style: values.style,
+        rankingOptIn: values.rankingOptIn !== false,
+        onboarded: true,
+      };
       user = existing ? Store.updateUser(existing.id, profile) : Store.createUser(profile);
       onboarding = null;
       toast(`Tudo pronto, ${user.name.split(" ")[0]}!`, "success");
@@ -3724,6 +4253,10 @@
   }
 
   function enterApp() {
+    if (isSupabase() && !user.localMigrationDismissed && !Store.history(user.id).length && Store.localOnlyProfiles().length) {
+      openLocalMigrationScreen();
+      return;
+    }
     if (!user.onboarded) {
       startProfileCompletion(user);
       return;
@@ -4753,21 +5286,60 @@
     toast("Não foi possível salvar no aparelho. Libere espaço ou faça um backup em Configurações.", "error");
   });
 
+  Sync?.onChange((st) => {
+    const meta = $("sync-status-meta");
+    if (meta && user) {
+      meta.textContent = [user.email || window.Supa?.session?.email || "", syncSummaryText(st)].filter(Boolean).join(" · ");
+    }
+  });
+
   const seedWorkouts = fetch("data/workouts.json", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
 
-  Promise.all([loadData(), seedWorkouts])
-    .then(([d, seed]) => {
+  (async () => {
+    try {
+      let urlSessionType = null;
+      let urlSessionError = "";
+      if (isSupabase()) {
+        try {
+          urlSessionType = await window.Supa.consumeUrlSession();
+        } catch (err) {
+          urlSessionError = authErrorMessage(err);
+        }
+      }
+
+      const [d, seed] = await Promise.all([loadData(), seedWorkouts]);
       base = d;
       Store.applySeed(seed);
+
+      if (isSupabase()) {
+        if (urlSessionError) {
+          showLogin("login", { text: urlSessionError, type: "error" });
+          return;
+        }
+        if (urlSessionType === "recovery") {
+          showLogin("newpass");
+          return;
+        }
+        if (urlSessionType) toast("E-mail confirmado!", "success");
+        if (window.Supa.session?.user_id) {
+          user = await Sync.bootstrapSession();
+          if (user) enterApp();
+          else showLogin();
+        } else {
+          showLogin();
+        }
+        return;
+      }
+
       user = Store.currentUser();
       if (user) enterApp();
       else showLogin();
-    })
-    .catch((err) => {
+    } catch (err) {
       document.body.innerHTML = `<div class="state fatal-state">${icon("error", "state-icon")}${escapeHtml(err.message)}<br><button class="btn" type="button" onclick="location.reload()">Tentar novamente</button></div>`;
-    });
+    }
+  })();
 })();
 
 

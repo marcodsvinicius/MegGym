@@ -397,11 +397,21 @@
     renderGroupSelects();
     renderExerciseList();
     renderGroupList();
+    if ($("ex-equipment") && !$("ex-equipment").children.length) renderEquipmentChecks([]);
   }
 
   /* ================= Formulário de exercício ================= */
 
-  const exFields = ["group", "name", "description", "sets", "reps", "rest", "difficulty", "image", "video"];
+  const exFields = ["group", "name", "description", "sets", "reps", "rest", "difficulty", "type", "image", "video"];
+
+  function renderEquipmentChecks(selected = []) {
+    const { EQUIPMENT } = window.MegGym;
+    if (!$("ex-equipment")) return;
+    $("ex-equipment").innerHTML = Object.entries(EQUIPMENT)
+      .map(([id, label]) => `<label class="check-chip"><input type="checkbox" name="ex-equipment" value="${id}" ${selected.includes(id) ? "checked" : ""}><span>${label}</span></label>`)
+      .join("");
+  }
+  const readEquipmentChecks = () => [...document.querySelectorAll('input[name="ex-equipment"]:checked')].map((c) => c.value);
 
   function updateImagePreview() {
     const preview = $("ex-image-preview");
@@ -427,6 +437,8 @@
     const keepGroup = $("ex-group").value;
     $("exercise-form").reset();
     $("ex-group").value = keepGroup;
+    if ($("ex-type")) $("ex-type").value = "reps";
+    renderEquipmentChecks([]);
     $("exercise-form-title").textContent = "Novo exercício";
     $("exercise-submit").textContent = "Salvar exercício";
     $("exercise-cancel").classList.add("hidden");
@@ -438,7 +450,11 @@
     const ex = state.data.exercises.find((e) => e.id === id);
     if (!ex) return;
     state.editingExerciseId = id;
-    exFields.forEach((f) => ($(`ex-${f}`).value = ex[f] || ""));
+    exFields.forEach((f) => {
+      if ($(`ex-${f}`)) $(`ex-${f}`).value = ex[f] || "";
+    });
+    if ($("ex-type") && !ex.type) $("ex-type").value = "reps";
+    renderEquipmentChecks(ex.equipment || []);
     $("ex-image-file").value = "";
     $("exercise-form-title").textContent = `Editando: ${ex.name}`;
     $("exercise-submit").textContent = "Salvar alterações";
@@ -486,7 +502,8 @@
     event.preventDefault();
     if (state.busy) return;
     const values = {};
-    exFields.forEach((f) => (values[f] = $(`ex-${f}`).value.trim()));
+    exFields.forEach((f) => (values[f] = $(`ex-${f}`) ? $(`ex-${f}`).value.trim() : ""));
+    values.equipment = readEquipmentChecks();
     const file = $("ex-image-file").files[0];
     if (!validateExercise(values, file)) return;
 
@@ -511,6 +528,8 @@
       reps: values.reps,
       rest: values.rest || null,
       difficulty: values.difficulty || null,
+      type: ["reps", "unilateral", "tempo"].includes(values.type) ? values.type : "reps",
+      equipment: values.equipment,
       image: values.image || null,
       video: values.video || null,
     };

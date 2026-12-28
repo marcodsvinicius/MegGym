@@ -1,6 +1,6 @@
 /* Service worker do MegGym: deixa o app instalável e funcionando offline.
    Ao mudar arquivos do app, aumente VERSION (e o ?v= dos arquivos no index.html). */
-const VERSION = "v68";
+const VERSION = "v69";
 const CACHE = `meggym-${VERSION}`;
 
 const CORE = [
@@ -9,21 +9,22 @@ const CORE = [
   "./manifest.webmanifest",
   "./data/exercises.json",
   "./data/workouts.json",
-  "./assets/css/style.css?v=68",
-  "./assets/js/theme.js?v=68",
-  "./assets/js/config.js?v=68",
-  "./assets/js/supabase.js?v=68",
-  "./assets/js/bodymap.js?v=68",
-  "./assets/js/common.js?v=68",
-  "./assets/js/store.js?v=68",
-  "./assets/js/pwa.js?v=68",
-  "./assets/js/app.js?v=68",
-  "./assets/js/export.js?v=68",
+  "./assets/css/style.css?v=69",
+  "./assets/js/theme.js?v=69",
+  "./assets/js/config.js?v=69",
+  "./assets/js/supabase.js?v=69",
+  "./assets/js/bodymap.js?v=69",
+  "./assets/js/common.js?v=69",
+  "./assets/js/store.js?v=69",
+  "./assets/js/sync.js?v=69",
+  "./assets/js/pwa.js?v=69",
+  "./assets/js/app.js?v=69",
+  "./assets/js/export.js?v=69",
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
   "./assets/icons/apple-touch-icon.png",
   "./assets/icons/favicon-32.png",
-  "./assets/fonts/material-symbols-rounded.woff2?v=68",
+  "./assets/fonts/material-symbols-rounded.woff2?v=69",
   "./assets/fonts/plus-jakarta-sans.woff2",
   "./assets/fonts/manrope.woff2",
   "./assets/fonts/barlow-condensed-700.woff2",

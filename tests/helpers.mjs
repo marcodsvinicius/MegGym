@@ -10,12 +10,20 @@ export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 
 // overrides: troca o conteúdo de um arquivo (ex.: simular uma versão nova do sw.js publicada).
-export async function startServer() {
+// backend: "github" por padrão para os testes locais offline não chamarem o Supabase real;
+// testes de nuvem/ranking passam { backend: "supabase", supabaseUrl: mock.url }.
+export async function startServer({ backend = "github", supabaseUrl = null } = {}) {
   const overrides = new Map();
   const server = http.createServer(async (req, res) => {
     const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^([/\\])+/, "") || "index.html";
     try {
-      const body = overrides.has(path) ? overrides.get(path) : await readFile(join(ROOT, path));
+      let body = overrides.has(path) ? overrides.get(path) : await readFile(join(ROOT, path));
+      if (path === "assets/js/config.js" && !overrides.has(path)) {
+        let text = Buffer.isBuffer(body) ? body.toString("utf8") : String(body);
+        text = text.replace(/BACKEND:\s*"[^"]+"/, `BACKEND: "${backend}"`);
+        if (supabaseUrl) text = text.replace(/SUPABASE_URL:\s*"[^"]+"/, `SUPABASE_URL: "${supabaseUrl}"`);
+        body = text;
+      }
       res.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream", "cache-control": "no-store" });
       res.end(body);
     } catch {

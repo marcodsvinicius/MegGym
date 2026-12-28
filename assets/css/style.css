@@ -807,7 +807,7 @@ h1, h2, h3 {
   font-style: normal;
   font-weight: 400 700;
   font-display: block;
-  src: url("../fonts/material-symbols-rounded.woff2?v=68") format("woff2");
+  src: url("../fonts/material-symbols-rounded.woff2?v=69") format("woff2");
 }
 
 .mi {
@@ -4666,6 +4666,207 @@ main {
   height: var(--bar-value, 0%);
 }
 
+/* Ranking de consistência */
+.ranking-page {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.ranking-rule {
+  margin: 0;
+  font-size: var(--fs-xs);
+}
+
+.ranking-optout {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.ranking-optout-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.ranking-optout-head > .mi {
+  color: var(--accent-ink);
+  font-size: var(--icon-lg);
+}
+
+.ranking-optout-head h3 {
+  font-size: var(--fs-md);
+  margin-bottom: var(--space-1);
+}
+
+.ranking-me-card {
+  display: grid;
+  gap: var(--space-3);
+  border-color: var(--accent);
+}
+
+.ranking-me-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.ranking-me-rank {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-heavy);
+}
+
+.ranking-me-score {
+  text-align: right;
+  display: grid;
+}
+
+.ranking-me-score strong {
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-heavy);
+  color: var(--accent-ink);
+  line-height: 1;
+}
+
+.ranking-me-score span {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.ranking-me-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.ranking-me-stats .mi {
+  color: var(--accent-ink);
+}
+
+.ranking-podium {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.podium-card {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-2);
+  background: var(--card-bg);
+  border: var(--card-border-w) solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+
+.podium-pos-1 {
+  padding-block: var(--space-4);
+  border-color: var(--accent);
+  background: var(--accent-container);
+  color: var(--on-accent-container);
+}
+
+.podium-pos-1 .meta {
+  color: var(--on-accent-container);
+}
+
+.podium-me {
+  box-shadow: 0 0 0 var(--border-strong) var(--accent);
+}
+
+.podium-rank {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-heavy);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.podium-avatar {
+  width: var(--space-10);
+  height: var(--space-10);
+  font-size: var(--fs-sm);
+}
+
+.podium-name {
+  font-size: var(--fs-sm);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.podium-pts {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-heavy);
+}
+
+.ranking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ranking-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--card-bg);
+  border: var(--card-border-w) solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+
+.ranking-row-me {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.ranking-pos {
+  min-width: var(--space-7);
+  font-weight: var(--fw-heavy);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.ranking-avatar {
+  width: var(--space-9);
+  height: var(--space-9);
+  font-size: var(--fs-xs);
+  flex-shrink: 0;
+}
+
+.ranking-me-badge {
+  background: var(--accent-container);
+  color: var(--on-accent-container);
+  margin-left: var(--space-1);
+}
+
+.ranking-pts {
+  text-align: right;
+  display: grid;
+  flex-shrink: 0;
+}
+
+.ranking-pts strong {
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-heavy);
+  line-height: 1.1;
+}
+
+.ranking-pts span {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
 /* ===== onboarding.css ===== */
 /* Entrada: perfil, equipamentos, aparência, tour e instalação. Veja docs/design-system.md. */
 
@@ -5313,6 +5514,55 @@ main {
 
 .mini-arcade .n i:first-child {
   background: var(--arcade-glow);
+}
+
+/* Autenticação Supabase e migração de dados locais */
+.auth-step {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.auth-brand {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--space-2);
+}
+
+.auth-brand h1 {
+  font-size: var(--fs-display);
+  font-weight: var(--fw-heavy);
+}
+
+.auth-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2-5);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.auth-check input[type="checkbox"] {
+  width: var(--space-4-5);
+  height: var(--space-4-5);
+  margin-top: var(--space-0-5);
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.auth-notice-error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.auth-notice-ok {
+  border-color: var(--success);
+}
+
+.migration-card {
+  display: grid;
+  gap: var(--space-3);
 }
 
 /* ===== admin.css ===== */

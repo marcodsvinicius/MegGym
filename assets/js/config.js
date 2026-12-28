@@ -7,7 +7,7 @@
    A chave "publishable" do Supabase pode ficar no código: quem protege os dados são as
    regras (RLS) definidas em supabase/schema.sql. NUNCA coloque aqui a chave "secret". */
 window.MEGGYM_CONFIG = {
-  BACKEND: "github",
+  BACKEND: "supabase",
 
   // Imagem de fundo do topo da tela inicial (link https ou arquivo do repositório, ex.: "assets/img/fundo.jpg").
   HOME_BACKGROUND: "",

@@ -10,12 +10,12 @@ Este é o documento único de contexto técnico e funcional do repositório **Me
 
 ## 1. Visão Geral do Produto
 
-- **O que é:** PWA (*Progressive Web App*) mobile-first, offline-first e 100% em português do Brasil para planejamento, execução e acompanhamento de treinos em casa (sem máquinas de academia).
-- **Hospedagem:** Estática no GitHub Pages (`https://marcodsvinicius.github.io/MegGym/`), sem servidor próprio e com zero dependências `npm` em produção.
-- **Versão atual:** Cache/assets `v68` · Seed de fichas `version: 6` · Catálogo com **12 grupos musculares** (inclui Cardio) e **172 exercícios**.
+- **O que é:** PWA (*Progressive Web App*) mobile-first, offline-first e 100% em português do Brasil para planejamento, execução e acompanhamento de treinos em casa (sem máquinas de academia), com sincronização em nuvem no **Supabase (Free Tier)**, login/senha por usuário e ranking de consistência.
+- **Hospedagem:** Estática no GitHub Pages (`https://marcodsvinicius.github.io/MegGym/`), com backend **Supabase** (`BACKEND: "supabase"`) e zero dependências `npm` em produção.
+- **Versão atual:** Cache/assets `v69` · Seed de fichas `version: 6` · Catálogo com **12 grupos musculares** (inclui Cardio) e **172 exercícios**.
 - **Entrypoints HTML independentes:**
   - `index.html`: Aplicativo principal do praticante (SPA com rotas por hash `#/...`).
-  - `admin.html`: Painel administrativo de exercícios/grupos (carrega `admin-github.js` ou `admin.js` conforme `MEGGYM_CONFIG.BACKEND`).
+  - `admin.html`: Painel administrativo de exercícios/grupos (carrega `admin.js` no modo `"supabase"` ou `admin-github.js` no modo `"github"`).
   - `design-system.html`: Galeria viva e isolada do design system (`noindex`, não carrega `store.js` nem altera dados do usuário).
 
 ---
@@ -23,7 +23,7 @@ Este é o documento único de contexto técnico e funcional do repositório **Me
 ## 2. Regras Inegociáveis do Dono (Seguir Sempre)
 
 1. **Segurança em repositório público:** Nunca commitar chaves secretas (`service_role` / `secret`) do Supabase, tokens do GitHub ou códigos de convite reais. Apenas a chave `publishable` pública pode residir em `assets/js/config.js`.
-2. **Supabase desativado por padrão:** Manter `BACKEND: "github"` em `assets/js/config.js`. **Não ativar o Supabase nem rodar testes contra a instância real** até o dono pedir explicitamente.
+2. **Testes isolados do Supabase real:** Manter `BACKEND: "supabase"` em `assets/js/config.js`, mas **nunca rodar testes automatizados contra a instância real** — os testes usam mock local (`tests/supabase-sync.test.mjs`) ou modo offline (`tests/helpers.mjs`).
 3. **Treinador automático arquivado:** O antigo gerador automático de fichas foi removido na v53 e preservado em `archive/treinador/restaurar-v52.patch`. A criação de treinos é manual (`#/treinos/novo`). Não reativar sem pedido expresso do dono.
 4. **Sem emojis na interface:** Proibido usar emojis na UI; usar exclusivamente ícones `icon("nome")` da fonte local Material Symbols Rounded. A única exceção permitida é `"Olá 👋"`.
 5. **Idioma e nomenclatura:** Interface e comentários em português do Brasil. Nomes de exercícios como são chamados no Brasil; termos em inglês amplamente reconhecidos podem ficar (*Leg press*, *Stiff*, *Hip thrust*, *Burpee*, *Mountain climber*).
@@ -39,16 +39,17 @@ Todos os scripts de produção ficam em `assets/js/`, escritos em JS puro (IIFEs
 | Arquivo | Global | Linhas | Responsabilidade |
 | :--- | :--- | :---: | :--- |
 | `theme.js` | `window.MegTheme` | ~85 | Carregado no `<head>` após `style.css` e antes do `<body>`. Aplica `data-style` (`energia` [padrão], `esportivo`, `pink-money`, `arcade`; perfis antigos em `suave` migram para `energia`), `data-theme` (`light`/`dark` explícito) e `data-color-scheme` (modo efetivo), sincroniza `<meta name="theme-color">` e lê tokens via `MegTheme.token("--...")`. |
-| `config.js` | `window.MEGGYM_CONFIG` | ~20 | Configuração estática: `BACKEND` (`"github"` ou `"supabase"`), `HOME_BACKGROUND`, `SUPABASE_URL`, `SUPABASE_KEY` e `IMAGE_BUCKET`. |
-| `supabase.js` | `window.Supa` | ~225 | Cliente leve sem SDK para PostgREST (`Supa.db`), GoTrue Auth (login, signup com convite, recovery por hash URL, refresh concorrente de JWT) e Storage (`uploadImage`). |
+| `config.js` | `window.MEGGYM_CONFIG` | ~20 | Configuração estática: `BACKEND` (`"supabase"` ativo, ou `"github"`), `HOME_BACKGROUND`, `SUPABASE_URL`, `SUPABASE_KEY` e `IMAGE_BUCKET`. |
+| `supabase.js` | `window.Supa` | ~245 | Cliente leve sem SDK para PostgREST (`Supa.db`), RPC (`Supa.rpc`), GoTrue Auth (login, signup aberto ou com convite de admin, recovery por hash URL, refresh concorrente de JWT, extração de `user_id`) e Storage (`uploadImage`). |
 | `bodymap.js` | `window.MegBodyMap` | ~27 | Arquivo gerado (MIT) com vetores frente/costas e `crops` (`viewBox` + slugs musculares) dos 12 grupos. |
-| `common.js` | `window.MegGym` | ~342 | Catálogos (`EQUIPMENT`, `EQUIPMENT_ICONS`, `EXERCISE_TYPES`, `PATTERNS`, `BAND_COLORS`, `DIFFICULTIES`), sprite SVG `<svg id="bm-sprite">` (`bodyIcon`, `groupIcon`), filtro `canDo()`, sanitização XSS (`escapeHtml`, `safeUrl`, `safeColor`), `youtubeId()` e `loadData()` (Supabase com fallback para `data/exercises.json`). |
-| `store.js` | `window.MegStore` | ~780 | Persistência local multi-perfil em `localStorage`, gravação atômica com rollback (`writeBatch`), dono/visibilidade/salvos, sessões congeladas, seed versionado (`applySeed`), reconciliação de cargas (`weightLog` / `manualWeightLog`), leitura pura para análise (`analysisData`) e backup validado (`exportBackup`, `validateBackup`, `importBackup`). |
+| `common.js` | `window.MegGym` | ~345 | Catálogos (`EQUIPMENT`, `EQUIPMENT_ICONS`, `EXERCISE_TYPES`, `PATTERNS`, `BAND_COLORS`, `DIFFICULTIES`), sprite SVG `<svg id="bm-sprite">` (`bodyIcon`, `groupIcon`), filtro `canDo()`, sanitização XSS (`escapeHtml`, `safeUrl`, `safeColor`), `youtubeId()` e `loadData()` (Supabase com fallback para `data/exercises.json`). |
+| `store.js` | `window.MegStore` | ~1.040 | Persistência local multi-perfil em `localStorage`, gravação atômica com rollback (`writeBatch`), dono/visibilidade/salvos, sessões congeladas, seed versionado (`applySeed`), reconciliação de cargas (`weightLog` / `manualWeightLog`), leitura pura para análise (`analysisData`), migração de perfil local → conta Supabase (`migrateLocalProfile`), merge remoto (`applyRemoteSnapshot`) e backup validado (`exportBackup`, `validateBackup`, `importBackup`). |
+| `sync.js` | `window.MegSync` | ~425 | Camada offline-first de sincronização bidirecional entre `MegStore` e Supabase: fila persistente (`meggym.syncQueue.<uid>`), push/pull idempotente preservando pendências offline, reconexão automática (`online`/`visibilitychange`) e consulta cacheada do ranking (`fetchRanking`). |
 | `pwa.js` | `window.MegPWA` | ~111 | Registro de `sw.js`, captura de `beforeinstallprompt`, detecção iOS/standalone, polling de atualização (30 min + `visibilitychange`) e troca controlada (`SKIP_WAITING` + `controllerchange`). |
 | `export.js` | `window.MegExport` | ~206 | Transformação pura (sem escrita nem alteração no timestamp de backup) de `MegStore.analysisData` em JSON (`build`), relatório TXT (`report`) e CSV UTF-8 BOM com proteção anti-fórmula (`csv`). |
-| `app.js` | *(IIFE interna)* | ~4.773 | Camada completa de UI, roteamento hash, onboarding, tour, CRUD de fichas/divisões/exercícios, execução de treino, timers, áudio/wakeLock, gráficos, geração de imagem em Canvas e diálogos/bottom sheets. |
-| `admin-github.js` | *(IIFE interna)* | ~665 | Admin ativo no modo `"github"`: cadastra exercício com tipo e equipamentos (preservando metadados biomecânicos no JSON sem campos próprios na UI) e faz upload em `images/` via API do GitHub. |
-| `admin.js` | *(IIFE interna)* | ~806 | Admin preparado para o modo `"supabase"` (CRUD + aba Acesso/Convites; ainda desativado). |
+| `app.js` | *(IIFE interna)* | ~5.345 | Camada completa de UI, autenticação (entrar, criar conta, esqueci/nova senha), migração local no 1º login, roteamento hash, onboarding, tour, CRUD de fichas/divisões/exercícios, execução de treino, timers, áudio/wakeLock, aba **Ranking**, gráficos, geração de imagem em Canvas e diálogos/bottom sheets. |
+| `admin.js` | *(IIFE interna)* | ~825 | Admin ativo no modo `"supabase"`: CRUD de exercícios (com `type` e `equipment`) e grupos, upload no Storage e aba Acesso/Convites de administradores. |
+| `admin-github.js` | *(IIFE interna)* | ~665 | Admin alternativo para o modo `"github"` via Contents API. |
 | `design-system.js` | *(IIFE interna)* | ~38 | Controlador isolado da galeria `design-system.html`. |
 
 ### Mapa Interno de `assets/js/app.js`
@@ -145,26 +146,27 @@ Todos os scripts de produção ficam em `assets/js/`, escritos em JS puro (IIFEs
 
 ---
 
-## 9. Pendências e Próximos Passos Planejados
+## 9. Banco Supabase (Free Tier) e Pendências
 
-- **Ativação futura do Supabase (somente quando o dono pedir):**
-  - Login por e-mail e convite; isolamento de dados por usuário.
-  - *Meus treinos* e *Comunidade (Explorar)* com RLS no banco (privado visível só ao dono; escrita restrita ao dono).
-  - Funcionamento offline com sincronização posterior.
-  - Migração automática dos dados locais no primeiro login reaproveitando o formato de backup.
-  - Atualização de `supabase/schema.sql`, `assets/js/admin.js` e `MegGym.fromRows()` com `type`, equipamentos (`equipment`, `equipmentAny`, `equipmentOptional`), `timePerSide`, metadados biomecânicos e os 172 exercícios atuais.
-- **Testes em dispositivos reais:** Validar instalação PWA e fluxo de atualização em iPhone (Safari) e Android reais.
+- **Scripts SQL em `supabase/`:**
+  1. `supabase/schema.sql`: tabelas (`admins`, `groups`, `exercises`, `profiles`, `custom_exercises`, `workouts`, `structures`, `workout_history`, `user_app_state`), RLS completo por dono/visibilidade e RPC `get_ranking(p_period, p_tz)` (`SECURITY DEFINER`, sem expor PII).
+  2. `supabase/seed-catalog.sql`: gerado por `node tools/generate-supabase-seed.mjs` com os 12 grupos, 172 exercícios, 10 treinos e 3 divisões de fábrica.
+  3. `supabase/convites.sql`: opcional para convites de **administradores** em `/admin.html` (o cadastro de praticantes em `index.html` é aberto).
+- **Pendências:**
+  - Rodar `supabase/schema.sql` e `supabase/seed-catalog.sql` no SQL Editor do projeto Supabase e configurar URLs de redirecionamento no Auth (`https://marcodsvinicius.github.io/MegGym/` e `/admin.html`).
+  - Validar instalação PWA, login/sync e fluxo de atualização em iPhone (Safari) e Android reais.
 
 ---
 
 ## 10. Comandos Rápidos
 
 ```bash
-python3 -m http.server 8000          # Servidor local (não abrir via file://)
+python3 -m http.server 8000                  # Servidor local (não abrir via file://)
 npm install && npx playwright install chromium
-npm run css:build                    # Regera assets/css/style.css
-npm run css:check                    # Verifica se style.css está sincronizado
-npm test                             # Suíte completa (90 testes + axe-core)
-MOTION=1 npm test                    # Suíte com animações habilitadas
-python3 tools/update-icons.py        # Atualiza subset da fonte Material Symbols
+npm run css:build                            # Regera assets/css/style.css
+npm run css:check                            # Verifica se style.css está sincronizado
+node tools/generate-supabase-seed.mjs        # Regera supabase/seed-catalog.sql
+npm test                                     # Suíte completa (93 testes + axe-core)
+MOTION=1 npm test                            # Suíte com animações habilitadas
+python3 tools/update-icons.py                # Atualiza subset da fonte Material Symbols
 ```

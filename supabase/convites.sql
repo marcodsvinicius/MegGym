@@ -1,5 +1,6 @@
 -- =====================================================================
--- MegGym — códigos de convite para criar conta no admin
+-- MegGym — códigos de convite para ADMINISTRADORES (/admin.html)
+-- Praticantes no app principal (index.html) têm cadastro aberto (sem convite).
 -- Rode DEPOIS do schema.sql: SQL Editor → New query → cole TUDO → Run.
 -- Pode rodar mais de uma vez sem problema.
 -- =====================================================================
@@ -34,8 +35,10 @@ create policy "admins: admins removem outros" on public.admins for delete
     public.is_admin() and lower(email) <> lower(coalesce(auth.jwt() ->> 'email', ''))
   );
 
--- Ao criar uma conta com código de convite: valida o código, conta o uso
--- e libera o e-mail como admin. Código inválido/expirado/esgotado => cadastro recusado.
+-- Ao criar uma conta:
+--   - Sem invite_code (cadastro normal de praticante no app): permite livremente, sem virar admin.
+--   - Com invite_code (cadastro no admin.html): valida o código, conta o uso e libera como admin.
+--     Código inválido/expirado/esgotado => cadastro recusado.
 create or replace function public.handle_new_user_invite()
 returns trigger
 language plpgsql
@@ -46,7 +49,7 @@ declare
   v_code text := upper(nullif(trim(new.raw_user_meta_data ->> 'invite_code'), ''));
 begin
   if v_code is null then
-    return new; -- usuários criados pelo painel do Supabase (sem convite)
+    return new; -- praticante comum (cadastro aberto) ou usuário criado pelo painel do Supabase
   end if;
 
   update public.invites

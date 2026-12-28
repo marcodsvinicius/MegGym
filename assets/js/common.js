@@ -260,6 +260,8 @@
         type: EXERCISE_TYPES[e.type] ? e.type : "reps",
         equipment: Array.isArray(e.equipment) ? e.equipment : [],
         equipmentAny: Array.isArray(e.equipment_any || e.equipmentAny) ? e.equipment_any || e.equipmentAny : [],
+        equipmentOptional: Array.isArray(e.equipment_optional || e.equipmentOptional) ? e.equipment_optional || e.equipmentOptional : [],
+        timePerSide: Boolean(e.time_per_side ?? e.timePerSide),
         groups: Array.isArray(e.groups) ? e.groups : [],
         pattern: e.pattern || "",
         muscles: e.muscles && typeof e.muscles === "object" ? e.muscles : null,
